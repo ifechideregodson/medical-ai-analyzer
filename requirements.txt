@@ -9,9 +9,10 @@ pydantic-settings==2.4.0
 python-dotenv==1.0.1
 email-validator==2.2.0
 
-# ML & Computer Vision
-torch==2.4.1
-torchvision==0.19.1
+# ML & Computer Vision (CPU-only PyTorch wheels)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.4.1+cpu
+torchvision==0.19.1+cpu
 numpy==2.1.2
 pandas==2.2.3
 scikit-learn==1.5.2
