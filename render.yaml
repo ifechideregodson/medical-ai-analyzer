@@ -57,9 +57,14 @@ services:
       - key: SKIN_MODEL_PATH
         value: models/skin_model.pth
       - key: XRAY_MODEL_URL
-        value: https://github.com/ifechideregodson/medical-ai-analyzer/releases/latest/download/pneumonia-model.pth
+        value: https://github.com/ifechideregodson/medical-ai-analyzer/releases/download/model-v2/model.pth
       - key: SKIN_MODEL_URL
-        value: https://github.com/ifechideregodson/medical-ai-analyzer/releases/latest/download/skin-model.pth
+        value: https://github.com/ifechideregodson/medical-ai-analyzer/releases/download/model-v3/model.pth
+      # Pin the exact verified release artifacts; never follow a mutable latest tag.
+      - key: XRAY_MODEL_SHA256
+        value: 2f4c05397fded65ec5ca788be9c7dd8535f0822c419fee896612619f021e918f
+      - key: SKIN_MODEL_SHA256
+        value: 5a9fea25858bc119939d3509e06114d810a0181e776d5e47ad18e5114e1efcf2
       - key: XRAY_MODEL_LABELS
         value: '["normal", "pneumonia"]'
       - key: SKIN_MODEL_LABELS
