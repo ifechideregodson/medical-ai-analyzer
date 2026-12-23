@@ -10,13 +10,30 @@ import requests
 from app.config import settings
 
 
+def _matches_sha256(path: Path, expected: str) -> bool:
+    if not expected:
+        return path.exists() and path.stat().st_size > 0
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().lower() == expected.lower()
+
+
 def ensure_model_downloaded(image_type: str, model_path: str) -> str:
     path = Path(model_path)
-    if path.exists() and path.stat().st_size > 0:
-        return str(path)
-
     urls = {"xray": settings.xray_model_url, "skin": settings.skin_model_url}
     checksums = {"xray": settings.xray_model_sha256, "skin": settings.skin_model_sha256}
+    if image_type not in urls:
+        raise ValueError(f"Unsupported model image type: {image_type}")
+
+    expected = checksums[image_type]
+    if path.exists() and path.stat().st_size > 0:
+        if _matches_sha256(path, expected):
+            return str(path)
+        # Never silently trust a stale or corrupted cached artifact.
+        path.unlink()
+
     url = urls[image_type]
     if not url:
         raise FileNotFoundError(
@@ -42,12 +59,13 @@ def ensure_model_downloaded(image_type: str, model_path: str) -> str:
                         handle.write(chunk)
                         digest.update(chunk)
 
-        expected = checksums[image_type]
         actual = digest.hexdigest()
         if expected and actual.lower() != expected.lower():
             raise RuntimeError(
                 f"SHA256 mismatch for {image_type} model: expected {expected}, got {actual}"
             )
+        if temp_path.stat().st_size == 0:
+            raise RuntimeError(f"Downloaded {image_type} model artifact is empty")
 
         os.replace(temp_path, path)
         return str(path)
