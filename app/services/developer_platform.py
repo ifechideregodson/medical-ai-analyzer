@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from jose import JWTError, jwt
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -40,6 +40,7 @@ class DeveloperAPIKey(Base):
     id = Column(Integer, primary_key=True)
     workspace_id = Column(Integer, ForeignKey("developer_workspaces.id"), nullable=False, index=True)
     name = Column(String(120), nullable=False)
+    scopes = Column(JSON, nullable=False, default=list)
     key_prefix = Column(String(32), nullable=False, unique=True)
     key_hash = Column(String(64), nullable=False, unique=True)
     created_at = Column(DateTime(timezone=True), nullable=False)
@@ -182,12 +183,20 @@ def developer_identity(auth: dict) -> dict:
         return _public_account(account, workspace)
 
 
-def create_developer_api_key(auth: dict, name: str) -> tuple[str, dict]:
+ALLOWED_DEVELOPER_KEY_SCOPES = {"inference:predict"}
+
+
+def create_developer_api_key(auth: dict, name: str, scopes: list[str] | None = None) -> tuple[str, dict]:
     init_developer_store()
+    requested_scopes = sorted(set(scopes or ["inference:predict"]))
+    unknown_scopes = set(requested_scopes) - ALLOWED_DEVELOPER_KEY_SCOPES
+    if not requested_scopes or unknown_scopes:
+        raise HTTPException(status_code=400, detail=f"Unsupported or empty API key scopes: {sorted(unknown_scopes)}")
     raw = f"{settings.api_key_prefix}_dev_{secrets.token_urlsafe(32)}"
     record = DeveloperAPIKey(
         workspace_id=auth["workspace_id"],
         name=name.strip(),
+        scopes=requested_scopes,
         key_prefix=raw[:24],
         key_hash=_key_hash(raw),
         created_at=now(),
@@ -204,6 +213,7 @@ def serialize_developer_key(record: DeveloperAPIKey) -> dict:
     return {
         "id": record.id,
         "name": record.name,
+        "scopes": list(record.scopes or []),
         "key_prefix": record.key_prefix,
         "created_at": record.created_at.isoformat(),
         "last_used_at": record.last_used_at.isoformat() if record.last_used_at else None,
@@ -248,3 +258,19 @@ def authenticate_developer_api_key(raw_key: str | None) -> bool:
         record.last_used_at = now()
         db.commit()
         return True
+
+
+def developer_api_key_has_scope(raw_key: str, required_scope: str) -> bool | None:
+    """Return True/False for developer keys, None for non-developer credentials."""
+    if not raw_key:
+        return None
+    init_developer_store()
+    with SessionLocal() as db:
+        record = db.query(DeveloperAPIKey).filter(
+            DeveloperAPIKey.key_hash == _key_hash(raw_key),
+            DeveloperAPIKey.is_active.is_(True),
+            DeveloperAPIKey.revoked_at.is_(None),
+        ).first()
+        if not record:
+            return None
+        return required_scope in (record.scopes or [])
