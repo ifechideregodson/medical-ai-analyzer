@@ -21,18 +21,21 @@ class DeveloperAuthResponse(BaseModel):
 
 class DeveloperAPIKeyCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    scopes: list[str] = Field(default_factory=lambda: ["inference:predict"], min_length=1, max_length=8)
 
 
 class DeveloperAPIKeyCreateResponse(BaseModel):
     api_key: str
     key_prefix: str
     name: str
+    scopes: list[str]
     warning: str
 
 
 class DeveloperAPIKeyInfo(BaseModel):
     id: int
     name: str
+    scopes: list[str]
     key_prefix: str
     created_at: str
     last_used_at: str | None
