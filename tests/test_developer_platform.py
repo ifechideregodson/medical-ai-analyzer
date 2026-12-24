@@ -130,3 +130,40 @@ def test_clinical_style_jwt_cannot_authenticate_as_developer():
         headers={"Authorization": f"Bearer {clinical_style_token}"},
     )
     assert response.status_code == 401
+
+
+def test_developer_key_scope_is_enforced():
+    from fastapi import HTTPException
+
+    from app.services.api_keys import require_api_key_scope
+    from app.services.developer_platform import DeveloperAPIKey, SessionLocal
+
+    auth, headers = _register_workspace(client, "Scope")
+    created = client.post(
+        "/api/v1/developers/api-keys",
+        headers=headers,
+        json={"name": "Restricted key"},
+    )
+    assert created.status_code == 200
+    raw_key = created.json()["api_key"]
+
+    with SessionLocal() as db:
+        record = db.query(DeveloperAPIKey).filter_by(key_prefix=created.json()["key_prefix"]).one()
+        record.scopes = []
+        db.commit()
+
+    try:
+        require_api_key_scope(raw_key, "inference:predict")
+        assert False, "A key without the required scope must be rejected"
+    except HTTPException as exc:
+        assert exc.status_code == 403
+
+
+def test_developer_key_rejects_unknown_scope():
+    _, headers = _register_workspace(client, "Invalid Scope")
+    response = client.post(
+        "/api/v1/developers/api-keys",
+        headers=headers,
+        json={"name": "Invalid scope key", "scopes": ["clinical:records:read"]},
+    )
+    assert response.status_code == 400
