@@ -188,7 +188,7 @@ ALLOWED_DEVELOPER_KEY_SCOPES = {"inference:predict"}
 
 def create_developer_api_key(auth: dict, name: str, scopes: list[str] | None = None) -> tuple[str, dict]:
     init_developer_store()
-    requested_scopes = sorted(set(scopes or ["inference:predict"]))
+    requested_scopes = sorted(set(["inference:predict"] if scopes is None else scopes))
     unknown_scopes = set(requested_scopes) - ALLOWED_DEVELOPER_KEY_SCOPES
     if not requested_scopes or unknown_scopes:
         raise HTTPException(status_code=400, detail=f"Unsupported or empty API key scopes: {sorted(unknown_scopes)}")
