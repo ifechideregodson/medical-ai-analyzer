@@ -112,11 +112,16 @@ def authenticate_api_key(raw_key: str | None) -> bool:
             APIKey.is_active.is_(True),
             APIKey.revoked_at.is_(None),
         ).first()
-        if not item:
-            return False
-        item.last_used_at = datetime.now(timezone.utc)
-        db.commit()
-        return True
+        if item:
+            item.last_used_at = datetime.now(timezone.utc)
+            db.commit()
+            return True
+
+    # Developer-issued credentials are stored and revoked in their own
+    # workspace-scoped table, separate from administrator-issued legacy keys.
+    from app.services.developer_platform import authenticate_developer_api_key
+
+    return authenticate_developer_api_key(raw_key)
 
 
 def rate_limit_key(raw_key: str) -> str:
