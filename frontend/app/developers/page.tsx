@@ -17,6 +17,7 @@ type Developer = {
 type APIKey = {
   id: number;
   name: string;
+  scopes: string[];
   key_prefix: string;
   created_at: string;
   last_used_at: string | null;
@@ -207,7 +208,7 @@ export default function DeveloperPortal() {
                     <span>{key.is_active ? "✓" : "×"}</span>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <b>{key.name}</b>
-                      <small>{key.key_prefix} · {key.is_active ? "Active" : "Revoked"} · Created {new Date(key.created_at).toLocaleDateString()}</small>
+                      <small>{key.key_prefix} · {key.is_active ? "Active" : "Revoked"} · Scope: {key.scopes.join(", ")} · Created {new Date(key.created_at).toLocaleDateString()}</small>
                     </div>
                     {key.is_active && <button className="secondary" disabled={busy} onClick={() => revokeKey(key.id)} aria-label={`Revoke ${key.name}`}><Trash2 size={16}/> Revoke</button>}
                   </div>
