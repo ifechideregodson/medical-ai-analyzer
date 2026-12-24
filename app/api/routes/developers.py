@@ -51,11 +51,12 @@ def create_key(
     payload: DeveloperAPIKeyCreateRequest,
     auth: dict = Depends(get_developer_auth),
 ) -> dict:
-    raw, metadata = create_developer_api_key(auth, payload.name)
+    raw, metadata = create_developer_api_key(auth, payload.name, payload.scopes)
     return {
         "api_key": raw,
         "key_prefix": metadata["key_prefix"],
         "name": metadata["name"],
+        "scopes": metadata["scopes"],
         "warning": "Copy this key now. The full secret is never displayed again.",
     }
 
