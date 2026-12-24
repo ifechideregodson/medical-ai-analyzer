@@ -13,7 +13,7 @@ def test_developer_can_register_issue_list_and_revoke_own_key():
         "/api/v1/developers/auth/register",
         json={
             "workspace_name": f"SDK Test {suffix[:8]}",
-            "email": f"{suffix}@example.test",
+            "email": f"{suffix}@example.com",
             "full_name": "SDK Test Developer",
             "password": "test-password-strong",
         },
@@ -69,7 +69,7 @@ def _register_workspace(client, label: str) -> tuple[dict, dict]:
         "/api/v1/developers/auth/register",
         json={
             "workspace_name": f"{label} {suffix[:8]}",
-            "email": f"{suffix}@example.test",
+            "email": f"{suffix}@example.com",
             "full_name": f"{label} Developer",
             "password": "test-password-strong",
         },
