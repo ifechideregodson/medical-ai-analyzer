@@ -94,7 +94,7 @@ export default function Home() {
       </aside>
 
       <section className="content">
-        <header className="topbar"><div><span className="eyebrow">MEDICAL AI PLATFORM</span><h1>{page}</h1></div><div className="status"><span className={`dot ${modelReady === false ? "offline" : ""}`}/>{modelReady === true ? "Trained model ready" : modelReady === false ? "Model unavailable" : "Checking model…"}</div></header>
+        <header className="topbar"><div><span className="eyebrow">MEDICAL AI PLATFORM</span><h1>{page}</h1></div><div style={{display:"flex",alignItems:"center",gap:16}}><a href="/developers" className="secondary" style={{textDecoration:"none"}}>Developer Portal</a><div className="status"><span className={`dot ${modelReady === false ? "offline" : ""}`}/>{modelReady === true ? "Trained model ready" : modelReady === false ? "Model unavailable" : "Checking model…"}</div></div></header>
 
         {page === "Dashboard" && <Dashboard onAnalyze={() => setPage("Analyze Image")} />}
         {page === "Analyze Image" && (
