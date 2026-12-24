@@ -144,3 +144,15 @@ def check_rate_limit(raw_key: str, limit: int | None = None) -> None:
         raise
     except Exception:
         return
+
+
+def require_api_key_scope(raw_key: str, required_scope: str) -> None:
+    """Enforce scopes for developer keys while preserving legacy service credentials."""
+    from app.services.developer_platform import developer_api_key_has_scope
+
+    granted = developer_api_key_has_scope(raw_key, required_scope)
+    if granted is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"API key is missing required scope: {required_scope}",
+        )
