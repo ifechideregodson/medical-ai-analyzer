@@ -140,7 +140,7 @@ export default function DeveloperPortal() {
             <h1>Developer Portal</h1>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <a className="secondary" href="/docs" style={{ textDecoration: "none" }}><BookOpen size={16}/> API Reference</a>
+            <a className="secondary" href={API_URL + "/docs"} style={{ textDecoration: "none" }}><BookOpen size={16}/> API Reference</a>
             {developer && <button className="secondary" onClick={signOut}><LogOut size={16}/> Sign out</button>}
           </div>
         </header>
