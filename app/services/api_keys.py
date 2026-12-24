@@ -125,6 +125,7 @@ def rate_limit_key(raw_key: str) -> str:
 
 def check_rate_limit(raw_key: str, limit: int | None = None) -> None:
     """Best-effort per-key minute limiter. API remains available if Redis is temporarily unavailable."""
+    effective_limit = settings.api_rate_limit_per_minute if limit is None else limit
     try:
         import redis
         client = redis.Redis.from_url(settings.redis_url, decode_responses=True)
@@ -132,10 +133,10 @@ def check_rate_limit(raw_key: str, limit: int | None = None) -> None:
         count = client.incr(bucket)
         if count == 1:
             client.expire(bucket, 60)
-        if count > limit:
+        if count > effective_limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"API rate limit exceeded. Maximum {limit} requests per minute.",
+                detail=f"API rate limit exceeded. Maximum {effective_limit} requests per minute.",
                 headers={"Retry-After": "60"},
             )
     except HTTPException:
