@@ -8,8 +8,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, func
 
 from app.config import settings
-from app.services.api_keys import Base, SessionLocal, engine
-from app.services.developer_platform import DeveloperAPIKey, DeveloperWorkspace
+from app.services.api_keys import Base, SessionLocal
+from app.services.developer_platform import DeveloperAPIKey, DeveloperWorkspace, init_developer_store
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ def _key_digest(raw_key: str) -> str:
 
 def reserve_developer_api_usage(raw_key: str) -> int | None:
     """Atomically reserve a request slot before inference; zero quota means unlimited."""
-    Base.metadata.create_all(bind=engine)
+    init_developer_store()
     with SessionLocal() as db:
         key = db.query(DeveloperAPIKey).filter(
             DeveloperAPIKey.key_hash == _key_digest(raw_key),
