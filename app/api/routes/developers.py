@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.schemas.developers import (
@@ -19,6 +19,7 @@ from app.services.developer_platform import (
     revoke_developer_api_key,
 )
 from app.services.developer_usage import get_developer_usage
+from app.services.developer_security import enforce_developer_auth_rate_limit
 
 router = APIRouter(prefix="/api/v1/developers", tags=["developer platform"])
 bearer = HTTPBearer(auto_error=False)
@@ -29,7 +30,8 @@ def get_developer_auth(credentials: HTTPAuthorizationCredentials | None = Depend
 
 
 @router.post("/auth/register", response_model=DeveloperAuthResponse)
-def register(payload: DeveloperRegisterRequest) -> dict:
+def register(payload: DeveloperRegisterRequest, request: Request) -> dict:
+    enforce_developer_auth_rate_limit("register", request.client.host if request.client else None)
     token, developer = register_developer(
         payload.workspace_name, str(payload.email), payload.full_name, payload.password
     )
@@ -37,7 +39,8 @@ def register(payload: DeveloperRegisterRequest) -> dict:
 
 
 @router.post("/auth/login", response_model=DeveloperAuthResponse)
-def login(payload: DeveloperLoginRequest) -> dict:
+def login(payload: DeveloperLoginRequest, request: Request) -> dict:
+    enforce_developer_auth_rate_limit("login", request.client.host if request.client else None)
     token, developer = login_developer(str(payload.email), payload.password)
     return {"access_token": token, "token_type": "bearer", "developer": developer}
 
