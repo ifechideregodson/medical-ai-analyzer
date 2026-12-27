@@ -298,6 +298,7 @@ def reset_developer_password(raw_token: str, new_password: str) -> bool:
             db.commit()
             return False
         account.password_hash = _password_hash(new_password)
+        account.session_version = (account.session_version or 0) + 1
         db.query(DeveloperAuthToken).filter(
             DeveloperAuthToken.account_id == account.id,
             DeveloperAuthToken.purpose == "reset_password",
