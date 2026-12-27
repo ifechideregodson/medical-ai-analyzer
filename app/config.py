@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     api_rate_limit_per_minute: int = 60
     # Zero disables the monthly workspace cap until a plan is configured.
     developer_monthly_request_limit: int = 0
+    developer_registration_limit_per_hour: int = 5
+    developer_login_attempts_per_15_minutes: int = 10
 
     @property
     def allowed_origin_list(self) -> list[str]:
