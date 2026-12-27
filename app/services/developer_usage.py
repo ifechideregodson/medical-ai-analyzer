@@ -94,7 +94,7 @@ def record_developer_api_usage(
 ) -> None:
     """Record metadata only. Never persist credentials, images, or clinical payloads."""
     try:
-        Base.metadata.create_all(bind=engine)
+        init_developer_store()
         with SessionLocal() as db:
             key = db.query(DeveloperAPIKey).filter(
                 DeveloperAPIKey.key_hash == _key_digest(raw_key),
@@ -121,7 +121,7 @@ def record_developer_api_usage(
 
 
 def get_developer_usage(auth: dict) -> dict:
-    Base.metadata.create_all(bind=engine)
+    init_developer_store()
     now = _utcnow()
     month_start = _month_start(now)
     last_30_days = now - timedelta(days=30)

@@ -50,6 +50,24 @@ services:
         generateValue: true
       - key: MEDAI_WEB_API_KEY
         generateValue: true
+      - key: DEVELOPER_REGISTRATION_LIMIT_PER_HOUR
+        value: "5"
+      - key: DEVELOPER_LOGIN_ATTEMPTS_PER_15_MINUTES
+        value: "10"
+      - key: DEVELOPER_PASSWORD_RESET_ATTEMPTS_PER_15_MINUTES
+        value: "5"
+      - key: DEVELOPER_EMAIL_VERIFICATION_ATTEMPTS_PER_15_MINUTES
+        value: "5"
+      - key: DEVELOPER_VERIFICATION_TOKEN_MINUTES
+        value: "60"
+      - key: DEVELOPER_PASSWORD_RESET_TOKEN_MINUTES
+        value: "30"
+      - key: DEVELOPER_PORTAL_URL
+        value: https://medical-ai-web.onrender.com
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
       - key: MODEL_GATEWAY_KEY_PREFIX
         value: medai_gw
       - key: XRAY_MODEL_PATH

@@ -46,6 +46,7 @@ export default function DeveloperPortal() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
 
   async function request(path: string, init: RequestInit = {}) {
     const token = typeof window !== "undefined" ? sessionStorage.getItem(TOKEN_KEY) : null;
@@ -85,14 +86,46 @@ export default function DeveloperPortal() {
         ? { workspace_name: workspaceName, full_name: fullName, email, password }
         : { email, password };
       const data = await request(path, { method: "POST", body: JSON.stringify(body) });
-      sessionStorage.setItem(TOKEN_KEY, data.access_token);
       setPassword("");
-      await refresh();
+      if (mode === "register") {
+        setMessage(data.message || "Check your inbox for an email verification link before signing in.");
+        setMode("login");
+      } else {
+        sessionStorage.setItem(TOKEN_KEY, data.access_token);
+        await refresh();
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Authentication failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function sendPasswordReset() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const data = await request("/api/v1/developers/auth/forgot-password", {
+        method: "POST", body: JSON.stringify({ email }),
+      });
+      setMessage(data.message || "If an eligible account exists, password reset instructions will be sent.");
+      setShowForgot(false);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not request password reset");
+    } finally { setBusy(false); }
+  }
+
+  async function resendVerification() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const data = await request("/api/v1/developers/auth/resend-verification", {
+        method: "POST", body: JSON.stringify({ email }),
+      });
+      setMessage(data.message || "If the account needs verification, an email will be sent.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not resend verification");
+    } finally { setBusy(false); }
   }
 
   async function createKey(event: FormEvent) {
@@ -181,9 +214,19 @@ export default function DeveloperPortal() {
               </>}
               <label className="docText">Email address</label>
               <input className="textInput" required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)}/>
-              <label className="docText">Password</label>
-              <input className="textInput" required type="password" minLength={mode === "register" ? 10 : 1} autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} />
-              <button className="primary full" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create developer workspace" : "Sign in"} <Activity size={17}/></button>
+              {!showForgot && <>
+                <label className="docText">Password</label>
+                <input className="textInput" required type="password" minLength={mode === "register" ? 10 : 1} autoComplete={mode === "register" ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} />
+                <button className="primary full" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create developer workspace" : "Sign in"} <Activity size={17}/></button>
+              </>}
+              {mode === "login" && <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:14}}>
+                <button type="button" className="secondary" onClick={() => setShowForgot(!showForgot)}> {showForgot ? "Back to sign in" : "Forgot password?"}</button>
+                <button type="button" className="secondary" onClick={resendVerification} disabled={busy || !email}>Resend verification email</button>
+              </div>}
+              {showForgot && <div style={{marginTop:12}}>
+                <p className="docText">We’ll send a one-time password reset link if this email belongs to an eligible account.</p>
+                <button type="button" className="primary full" disabled={busy || !email} onClick={sendPasswordReset}>Send password reset link</button>
+              </div>}
             </form>
             {message && <div className="error">{message}</div>}
             <p className="notice"><ShieldCheck size={16}/> Developer accounts are separate from hospital and clinical organization accounts.</p>
