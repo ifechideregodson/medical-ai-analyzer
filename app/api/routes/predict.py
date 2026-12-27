@@ -1,10 +1,12 @@
 from io import BytesIO
+from time import perf_counter
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from PIL import Image
 
 from app.api.dependencies import require_api_key
 from app.services.api_keys import check_rate_limit, require_api_key_scope
+from app.services.developer_usage import check_developer_monthly_quota, record_developer_api_usage
 from app.services.inference import InferenceService
 
 router = APIRouter(prefix="/api/v1/predict", tags=["prediction"])
@@ -17,24 +19,39 @@ async def predict(
     file: UploadFile = File(...),
     api_key: str = Depends(require_api_key),
 ) -> dict:
-    require_api_key_scope(api_key, 'inference:predict')
-    check_rate_limit(api_key)
-    if image_type not in {"xray", "skin"}:
-        raise HTTPException(status_code=400, detail="image_type must be 'xray' or 'skin'")
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="A filename is required")
-    if not (file.content_type or "").startswith("image/"):
-        raise HTTPException(status_code=400, detail="File must be an image")
-
+    started = perf_counter()
+    status_code = 200
     try:
-        image = Image.open(BytesIO(await file.read())).convert("RGB")
-        result = inference_service.predict(image, image_type)
-        return {
-            "status": "ok",
-            "image_type": image_type,
-            "result": result,
-        }
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="No trained model is available for this image type") from exc
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"Unable to analyze image: {exc}") from exc
+        require_api_key_scope(api_key, "inference:predict")
+        check_developer_monthly_quota(api_key)
+        check_rate_limit(api_key)
+        if image_type not in {"xray", "skin"}:
+            raise HTTPException(status_code=400, detail="image_type must be 'xray' or 'skin'")
+        if not file.filename:
+            raise HTTPException(status_code=400, detail="A filename is required")
+        if not (file.content_type or "").startswith("image/"):
+            raise HTTPException(status_code=400, detail="File must be an image")
+
+        try:
+            image = Image.open(BytesIO(await file.read())).convert("RGB")
+            result = inference_service.predict(image, image_type)
+            return {
+                "status": "ok",
+                "image_type": image_type,
+                "result": result,
+            }
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=503, detail="No trained model is available for this image type") from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Unable to analyze image: {exc}") from exc
+    except HTTPException as exc:
+        status_code = exc.status_code
+        raise
+    finally:
+        record_developer_api_usage(
+            raw_key=api_key,
+            endpoint="/api/v1/predict",
+            image_type=image_type,
+            status_code=status_code,
+            latency_ms=int((perf_counter() - started) * 1000),
+        )
