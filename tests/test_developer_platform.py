@@ -3,25 +3,35 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services import developer_platform
+from app.services.developer_platform import DeveloperAccount, SessionLocal
 
+developer_platform.send_developer_email = lambda *args, **kwargs: None
 client = TestClient(app)
+
+
+def _register_and_login(workspace_name: str, email: str, full_name: str = "SDK Test Developer") -> tuple[dict, dict]:
+    response = client.post(
+        "/api/v1/developers/auth/register",
+        json={"workspace_name": workspace_name, "email": email, "full_name": full_name, "password": "test-password-strong"},
+    )
+    assert response.status_code == 202
+    with SessionLocal() as db:
+        account = db.query(DeveloperAccount).filter_by(email=email).one()
+        account.email_verified = True
+        db.commit()
+    login = client.post(
+        "/api/v1/developers/auth/login",
+        json={"email": email, "password": "test-password-strong"},
+    )
+    assert login.status_code == 200
+    data = login.json()
+    return data, {"Authorization": f"Bearer {data['access_token']}"}
 
 
 def test_developer_can_register_issue_list_and_revoke_own_key():
     suffix = uuid4().hex
-    register = client.post(
-        "/api/v1/developers/auth/register",
-        json={
-            "workspace_name": f"SDK Test {suffix[:8]}",
-            "email": f"{suffix}@example.com",
-            "full_name": "SDK Test Developer",
-            "password": "test-password-strong",
-        },
-    )
-    assert register.status_code == 200
-    auth = register.json()
-    token = auth["access_token"]
-    headers = {"Authorization": f"Bearer {token}"}
+    auth, headers = _register_and_login(f"SDK Test {suffix[:8]}", f"{suffix}@example.com")
 
     created = client.post(
         "/api/v1/developers/api-keys",
@@ -39,22 +49,13 @@ def test_developer_can_register_issue_list_and_revoke_own_key():
     assert len(listed.json()) == 1
     assert listed.json()[0]["key_prefix"] == key_data["key_prefix"]
 
-    verified = client.get(
-        "/api/v1/api-keys/verify",
-        headers={"X-API-Key": key_data["api_key"]},
-    )
+    verified = client.get("/api/v1/api-keys/verify", headers={"X-API-Key": key_data["api_key"]})
     assert verified.status_code == 200
 
-    revoked = client.delete(
-        f"/api/v1/developers/api-keys/{listed.json()[0]['id']}",
-        headers=headers,
-    )
+    revoked = client.delete(f"/api/v1/developers/api-keys/{listed.json()[0]['id']}", headers=headers)
     assert revoked.status_code == 200
 
-    rejected = client.get(
-        "/api/v1/api-keys/verify",
-        headers={"X-API-Key": key_data["api_key"]},
-    )
+    rejected = client.get("/api/v1/api-keys/verify", headers={"X-API-Key": key_data["api_key"]})
     assert rejected.status_code == 401
 
 
@@ -65,18 +66,7 @@ def test_developer_key_management_requires_developer_session():
 
 def _register_workspace(client, label: str) -> tuple[dict, dict]:
     suffix = uuid4().hex
-    response = client.post(
-        "/api/v1/developers/auth/register",
-        json={
-            "workspace_name": f"{label} {suffix[:8]}",
-            "email": f"{suffix}@example.com",
-            "full_name": f"{label} Developer",
-            "password": "test-password-strong",
-        },
-    )
-    assert response.status_code == 200
-    data = response.json()
-    return data, {"Authorization": f"Bearer {data['access_token']}"}
+    return _register_and_login(f"{label} {suffix[:8]}", f"{suffix}@example.com", f"{label} Developer")
 
 
 def test_developer_workspaces_cannot_list_or_revoke_each_others_keys():
