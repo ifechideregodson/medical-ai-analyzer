@@ -7,9 +7,9 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.main import app
 from app.services.developer_usage import (
-    check_developer_monthly_quota,
     get_developer_usage,
     record_developer_api_usage,
+    reserve_developer_api_usage,
 )
 
 client = TestClient(app)
@@ -40,10 +40,12 @@ def _developer_key(label: str) -> tuple[str, dict]:
 
 def test_usage_is_recorded_and_isolated_by_workspace():
     owner_key, owner_headers = _developer_key("Usage Owner")
-    other_key, other_headers = _developer_key("Usage Other")
+    _, other_headers = _developer_key("Usage Other")
 
-    record_developer_api_usage(owner_key, "/api/v1/predict", "xray", 200, 125)
-    record_developer_api_usage(owner_key, "/api/v1/predict", "skin", 400, 42)
+    first = reserve_developer_api_usage(owner_key)
+    record_developer_api_usage(owner_key, "/api/v1/predict", "xray", 200, 125, first)
+    second = reserve_developer_api_usage(owner_key)
+    record_developer_api_usage(owner_key, "/api/v1/predict", "skin", 400, 42, second)
 
     owner_usage = client.get("/api/v1/developers/usage", headers=owner_headers)
     other_usage = client.get("/api/v1/developers/usage", headers=other_headers)
@@ -59,16 +61,16 @@ def test_usage_is_recorded_and_isolated_by_workspace():
 def test_monthly_quota_is_disabled_by_default(monkeypatch):
     key, _ = _developer_key("Unlimited")
     monkeypatch.setattr(settings, "developer_monthly_request_limit", 0)
-    check_developer_monthly_quota(key)
+    assert reserve_developer_api_usage(key) is not None
 
 
 def test_monthly_quota_blocks_after_configured_limit(monkeypatch):
     key, _ = _developer_key("Quota")
     monkeypatch.setattr(settings, "developer_monthly_request_limit", 1)
-    check_developer_monthly_quota(key)
-    record_developer_api_usage(key, "/api/v1/predict", "xray", 200, 100)
+    reservation = reserve_developer_api_usage(key)
+    record_developer_api_usage(key, "/api/v1/predict", "xray", 200, 100, reservation)
 
     with pytest.raises(HTTPException) as raised:
-        check_developer_monthly_quota(key)
+        reserve_developer_api_usage(key)
     assert raised.value.status_code == 429
     assert raised.value.headers["Retry-After"] == "3600"
