@@ -48,12 +48,15 @@ def test_registration_requires_email_verification_and_password_reset_is_single_u
         json={"token": verification_token},
     )
     assert verified.status_code == 200
+    reused_verification = client.post("/api/v1/developers/auth/verify-email", json={"token": verification_token})
+    assert reused_verification.status_code == 400
 
     login = client.post(
         "/api/v1/developers/auth/login",
         json={"email": email, "password": password},
     )
     assert login.status_code == 200
+    previous_session = login.json()["access_token"]
 
     forgot = client.post(
         "/api/v1/developers/auth/forgot-password",
@@ -84,6 +87,8 @@ def test_registration_requires_email_verification_and_password_reset_is_single_u
     )
     assert old_login.status_code == 401
     assert new_login.status_code == 200
+    old_session = client.get("/api/v1/developers/me", headers={"Authorization": f"Bearer {previous_session}"})
+    assert old_session.status_code == 401
 
 
 def test_forgot_password_response_does_not_reveal_unknown_accounts():
