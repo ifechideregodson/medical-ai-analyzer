@@ -19,6 +19,22 @@ class DeveloperAuthResponse(BaseModel):
     developer: dict
 
 
+class DeveloperMessageResponse(BaseModel):
+    message: str
+
+
+class DeveloperEmailRequest(BaseModel):
+    email: EmailStr
+
+
+class DeveloperTokenRequest(BaseModel):
+    token: str = Field(min_length=20, max_length=256)
+
+
+class DeveloperPasswordResetRequest(DeveloperTokenRequest):
+    new_password: str = Field(min_length=10, max_length=128)
+
+
 class DeveloperAPIKeyCreateRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     scopes: list[str] = Field(default_factory=lambda: ["inference:predict"], min_length=1, max_length=8)
