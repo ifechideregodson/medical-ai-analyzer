@@ -6,7 +6,7 @@ from PIL import Image
 
 from app.api.dependencies import require_api_key
 from app.services.api_keys import check_rate_limit, require_api_key_scope
-from app.services.developer_usage import check_developer_monthly_quota, record_developer_api_usage
+from app.services.developer_usage import record_developer_api_usage, reserve_developer_api_usage
 from app.services.inference import InferenceService
 
 router = APIRouter(prefix="/api/v1/predict", tags=["prediction"])
@@ -21,9 +21,10 @@ async def predict(
 ) -> dict:
     started = perf_counter()
     status_code = 200
+    usage_id = None
     try:
         require_api_key_scope(api_key, "inference:predict")
-        check_developer_monthly_quota(api_key)
+        usage_id = reserve_developer_api_usage(api_key)
         check_rate_limit(api_key)
         if image_type not in {"xray", "skin"}:
             raise HTTPException(status_code=400, detail="image_type must be 'xray' or 'skin'")
@@ -54,4 +55,5 @@ async def predict(
             image_type=image_type,
             status_code=status_code,
             latency_ms=int((perf_counter() - started) * 1000),
+            usage_id=usage_id,
         )
