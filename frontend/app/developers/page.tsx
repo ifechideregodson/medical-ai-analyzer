@@ -40,7 +40,7 @@ export default function DeveloperPortal() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [keys, setKeys] = useState<APIKey[]>([]);
-  const [usage, setUsage] = useState<Usage | null>(null);\n  const [usage, setUsage] = useState<Usage | null>(null);
+  const [usage, setUsage] = useState<Usage | null>(null);
   const [keyName, setKeyName] = useState("");
   const [newKey, setNewKey] = useState("");
   const [busy, setBusy] = useState(false);
