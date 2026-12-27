@@ -29,7 +29,7 @@ The API service must have its Redis connection configured. In production, develo
 
 ## 3. Database rollout
 
-The developer auth token table and email verification field are SQLAlchemy models. Before enabling this feature on an existing production database, apply a reviewed database migration that creates `developer_auth_tokens` and adds `developer_accounts.email_verified` and `developer_accounts.session_version` with safe defaults. Do not rely on `create_all` to alter an existing table.
+The developer auth token table and email verification field are SQLAlchemy models. Before enabling this feature on an existing production database, apply `migrations/001_developer_email_auth.sql`, which creates `developer_auth_tokens` and adds `developer_accounts.email_verified` and `developer_accounts.session_version` with safe defaults. Do not rely on `create_all` to alter an existing table.
 
 ## 4. Behaviour
 
