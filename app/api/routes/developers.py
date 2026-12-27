@@ -8,6 +8,10 @@ from app.schemas.developers import (
     DeveloperAuthResponse,
     DeveloperLoginRequest,
     DeveloperRegisterRequest,
+    DeveloperMessageResponse,
+    DeveloperEmailRequest,
+    DeveloperTokenRequest,
+    DeveloperPasswordResetRequest,
 )
 from app.services.developer_platform import (
     authenticate_developer_token,
@@ -17,6 +21,10 @@ from app.services.developer_platform import (
     login_developer,
     register_developer,
     revoke_developer_api_key,
+    verify_developer_email,
+    resend_developer_verification,
+    request_developer_password_reset,
+    reset_developer_password,
 )
 from app.services.developer_usage import get_developer_usage
 from app.services.developer_security import enforce_developer_auth_rate_limit
@@ -29,13 +37,12 @@ def get_developer_auth(credentials: HTTPAuthorizationCredentials | None = Depend
     return authenticate_developer_token(credentials.credentials if credentials else None)
 
 
-@router.post("/auth/register", response_model=DeveloperAuthResponse)
+@router.post("/auth/register", response_model=DeveloperMessageResponse, status_code=202)
 def register(payload: DeveloperRegisterRequest, request: Request) -> dict:
     enforce_developer_auth_rate_limit("register", request.client.host if request.client else None)
-    token, developer = register_developer(
+    return register_developer(
         payload.workspace_name, str(payload.email), payload.full_name, payload.password
     )
-    return {"access_token": token, "token_type": "bearer", "developer": developer}
 
 
 @router.post("/auth/login", response_model=DeveloperAuthResponse)
@@ -43,6 +50,34 @@ def login(payload: DeveloperLoginRequest, request: Request) -> dict:
     enforce_developer_auth_rate_limit("login", request.client.host if request.client else None)
     token, developer = login_developer(str(payload.email), payload.password)
     return {"access_token": token, "token_type": "bearer", "developer": developer}
+
+
+@router.post("/auth/verify-email", response_model=DeveloperMessageResponse)
+def verify_email(payload: DeveloperTokenRequest) -> dict:
+    if not verify_developer_email(payload.token):
+        raise HTTPException(status_code=400, detail="Verification link is invalid or expired")
+    return {"message": "Email verified. You can now sign in."}
+
+
+@router.post("/auth/resend-verification", response_model=DeveloperMessageResponse)
+def resend_verification(payload: DeveloperEmailRequest, request: Request) -> dict:
+    enforce_developer_auth_rate_limit("email_verification", request.client.host if request.client else None)
+    resend_developer_verification(str(payload.email))
+    return {"message": "If the account needs verification, an email will be sent."}
+
+
+@router.post("/auth/forgot-password", response_model=DeveloperMessageResponse)
+def forgot_password(payload: DeveloperEmailRequest, request: Request) -> dict:
+    enforce_developer_auth_rate_limit("password_reset", request.client.host if request.client else None)
+    request_developer_password_reset(str(payload.email))
+    return {"message": "If an eligible account exists, password reset instructions will be sent."}
+
+
+@router.post("/auth/reset-password", response_model=DeveloperMessageResponse)
+def reset_password(payload: DeveloperPasswordResetRequest) -> dict:
+    if not reset_developer_password(payload.token, payload.new_password):
+        raise HTTPException(status_code=400, detail="Password reset link is invalid or expired")
+    return {"message": "Password updated. You can now sign in."}
 
 
 @router.get("/me")
