@@ -2,7 +2,7 @@ from io import BytesIO
 from time import perf_counter
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 from app.api.dependencies import require_api_key
 from app.services.api_keys import check_rate_limit, require_api_key_scope
@@ -24,8 +24,8 @@ async def predict(
     usage_id = None
     try:
         require_api_key_scope(api_key, "inference:predict")
-        usage_id = reserve_developer_api_usage(api_key)
         check_rate_limit(api_key)
+
         if image_type not in {"xray", "skin"}:
             raise HTTPException(status_code=400, detail="image_type must be 'xray' or 'skin'")
         if not file.filename:
@@ -33,20 +33,29 @@ async def predict(
         if not (file.content_type or "").startswith("image/"):
             raise HTTPException(status_code=400, detail="File must be an image")
 
+        # Only accepted, rate-limit-eligible requests consume a monthly quota slot.
+        usage_id = reserve_developer_api_usage(api_key)
+
         try:
             image = Image.open(BytesIO(await file.read())).convert("RGB")
+        except (UnidentifiedImageError, OSError) as exc:
+            raise HTTPException(status_code=400, detail="Unable to read a valid image file") from exc
+
+        try:
             result = inference_service.predict(image, image_type)
-            return {
-                "status": "ok",
-                "image_type": image_type,
-                "result": result,
-            }
         except FileNotFoundError as exc:
             raise HTTPException(status_code=503, detail="No trained model is available for this image type") from exc
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Unable to analyze image: {exc}") from exc
+
+        return {
+            "status": "ok",
+            "image_type": image_type,
+            "result": result,
+        }
     except HTTPException as exc:
         status_code = exc.status_code
+        raise
+    except Exception:
+        status_code = 500
         raise
     finally:
         record_developer_api_usage(
