@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import secrets
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
@@ -11,6 +12,8 @@ from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, Str
 from sqlalchemy.orm import Session
 
 from app.services.developer_email import send_developer_email
+
+logger = logging.getLogger(__name__)
 
 from app.config import settings
 from app.services.api_keys import Base, SessionLocal, engine
@@ -26,6 +29,7 @@ class DeveloperAccount(Base):
     created_at = Column(DateTime(timezone=True), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     email_verified = Column(Boolean, nullable=False, default=False)
+    session_version = Column(Integer, nullable=False, default=0)
 
 
 class DeveloperAuthToken(Base):
@@ -111,6 +115,7 @@ def _issue_token(account: DeveloperAccount, workspace: DeveloperWorkspace) -> st
         "workspace_id": workspace.id,
         "aud": "medical-ai-developer",
         "exp": expires,
+        "session_version": account.session_version or 0,
     }
     return jwt.encode(payload, settings.secret_key, algorithm="HS256")
 
@@ -127,6 +132,7 @@ def authenticate_developer_token(token: str | None) -> dict:
         )
         account_id = int(payload["sub"])
         workspace_id = int(payload["workspace_id"])
+        session_version = int(payload.get("session_version", 0))
     except (JWTError, KeyError, ValueError, TypeError) as exc:
         raise HTTPException(status_code=401, detail="Invalid or expired developer session") from exc
 
@@ -134,7 +140,7 @@ def authenticate_developer_token(token: str | None) -> dict:
     with SessionLocal() as db:
         account = db.get(DeveloperAccount, account_id)
         workspace = db.get(DeveloperWorkspace, workspace_id)
-        if not account or not workspace or workspace.owner_id != account.id or not account.is_active or not workspace.is_active:
+        if not account or not workspace or workspace.owner_id != account.id or not account.is_active or not workspace.is_active or (account.session_version or 0) != session_version:
             raise HTTPException(status_code=401, detail="Developer account or workspace is inactive")
     return {"developer_id": account_id, "workspace_id": workspace_id}
 
@@ -206,11 +212,14 @@ def register_developer(workspace_name: str, email: str, full_name: str, password
         raw = _create_auth_token(db, account, "verify_email", settings.developer_verification_token_minutes)
         db.commit()
 
-    send_developer_email(
-        email, "Verify your MedAI developer account", "Verify your email address",
-        "Confirm your email to activate your MedAI developer workspace.", "Verify email",
-        _portal_link("/developers/verify-email", raw),
-    )
+    try:
+        send_developer_email(
+            email, "Verify your MedAI developer account", "Verify your email address",
+            "Confirm your email to activate your MedAI developer workspace.", "Verify email",
+            _portal_link("/developers/verify-email", raw),
+        )
+    except HTTPException:
+        logger.exception("Developer verification email delivery failed")
     return {"message": "If this address can be registered, a verification email will be sent."}
 
 
@@ -243,11 +252,14 @@ def resend_developer_verification(email: str) -> None:
         raw = _create_auth_token(db, account, "verify_email", settings.developer_verification_token_minutes)
         address = account.email
         db.commit()
-    send_developer_email(
-        address, "Verify your MedAI developer account", "Verify your email address",
-        "Confirm your email to activate your MedAI developer workspace.", "Verify email",
-        _portal_link("/developers/verify-email", raw),
-    )
+    try:
+        send_developer_email(
+            address, "Verify your MedAI developer account", "Verify your email address",
+            "Confirm your email to activate your MedAI developer workspace.", "Verify email",
+            _portal_link("/developers/verify-email", raw),
+        )
+    except HTTPException:
+        logger.exception("Developer verification resend failed")
 
 
 def request_developer_password_reset(email: str) -> None:
@@ -263,11 +275,15 @@ def request_developer_password_reset(email: str) -> None:
         raw = _create_auth_token(db, account, "reset_password", settings.developer_password_reset_token_minutes)
         address = account.email
         db.commit()
-    send_developer_email(
-        address, "Reset your MedAI developer password", "Reset your password",
-        "A password reset was requested for your developer account. This link expires shortly and can only be used once.",
-        "Reset password", _portal_link("/developers/reset-password", raw),
-    )
+    try:
+        send_developer_email(
+            address, "Reset your MedAI developer password", "Reset your password",
+            "A password reset was requested for your developer account. This link expires shortly and can only be used once.",
+            "Reset password", _portal_link("/developers/reset-password", raw),
+        )
+    except HTTPException:
+        # Keep the public response identical for known and unknown addresses.
+        logger.exception("Developer password reset email delivery failed")
 
 
 def reset_developer_password(raw_token: str, new_password: str) -> bool:
