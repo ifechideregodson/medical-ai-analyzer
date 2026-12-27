@@ -40,12 +40,8 @@ def _key_digest(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
-def check_developer_monthly_quota(raw_key: str) -> None:
-    """Enforce a configured workspace monthly request cap; zero means unlimited."""
-    limit = settings.developer_monthly_request_limit
-    if limit <= 0:
-        return
-
+def reserve_developer_api_usage(raw_key: str) -> int | None:
+    """Atomically reserve a request slot before inference; zero quota means unlimited."""
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         key = db.query(DeveloperAPIKey).filter(
@@ -54,21 +50,38 @@ def check_developer_monthly_quota(raw_key: str) -> None:
             DeveloperAPIKey.revoked_at.is_(None),
         ).first()
         if key is None:
-            return
-        # Serialize quota checks for a workspace to reduce concurrent oversubscription.
+            return None
+
+        # The workspace row lock serializes quota reservations across its API keys.
         db.query(DeveloperWorkspace).filter(
             DeveloperWorkspace.id == key.workspace_id
         ).with_for_update().first()
-        used = db.query(func.count(DeveloperAPIUsage.id)).filter(
-            DeveloperAPIUsage.workspace_id == key.workspace_id,
-            DeveloperAPIUsage.created_at >= _month_start(),
-        ).scalar() or 0
-        if used >= limit:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"Monthly workspace request quota exceeded ({limit} requests).",
-                headers={"Retry-After": "3600"},
-            )
+
+        limit = settings.developer_monthly_request_limit
+        if limit > 0:
+            used = db.query(func.count(DeveloperAPIUsage.id)).filter(
+                DeveloperAPIUsage.workspace_id == key.workspace_id,
+                DeveloperAPIUsage.created_at >= _month_start(),
+            ).scalar() or 0
+            if used >= limit:
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail=f"Monthly workspace request quota exceeded ({limit} requests).",
+                    headers={"Retry-After": "3600"},
+                )
+
+        reservation = DeveloperAPIUsage(
+            workspace_id=key.workspace_id,
+            api_key_id=key.id,
+            endpoint="/api/v1/predict",
+            status_code=0,
+            latency_ms=0,
+            created_at=_utcnow(),
+        )
+        db.add(reservation)
+        db.commit()
+        db.refresh(reservation)
+        return reservation.id
 
 
 def record_developer_api_usage(
@@ -77,6 +90,7 @@ def record_developer_api_usage(
     image_type: str | None,
     status_code: int,
     latency_ms: int,
+    usage_id: int | None = None,
 ) -> None:
     """Record metadata only. Never persist credentials, images, or clinical payloads."""
     try:
@@ -87,15 +101,19 @@ def record_developer_api_usage(
             ).first()
             if key is None:
                 return
-            db.add(DeveloperAPIUsage(
-                workspace_id=key.workspace_id,
-                api_key_id=key.id,
-                endpoint=endpoint[:120],
-                image_type=image_type[:32] if image_type else None,
-                status_code=status_code,
-                latency_ms=max(0, latency_ms),
-                created_at=_utcnow(),
-            ))
+            event = db.get(DeveloperAPIUsage, usage_id) if usage_id is not None else None
+            if event is None or event.api_key_id != key.id or event.workspace_id != key.workspace_id:
+                event = DeveloperAPIUsage(
+                    workspace_id=key.workspace_id,
+                    api_key_id=key.id,
+                    endpoint=endpoint[:120],
+                    created_at=_utcnow(),
+                )
+                db.add(event)
+            event.endpoint = endpoint[:120]
+            event.image_type = image_type[:32] if image_type else None
+            event.status_code = status_code
+            event.latency_ms = max(0, latency_ms)
             db.commit()
     except Exception:
         # Telemetry must not turn an otherwise valid inference into an API failure.
