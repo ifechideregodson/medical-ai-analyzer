@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     developer_monthly_request_limit: int = 0
     developer_registration_limit_per_hour: int = 5
     developer_login_attempts_per_15_minutes: int = 10
+    resend_api_key: str = ""
+    resend_from_email: str = ""
+    developer_portal_url: str = "http://localhost:3000"
+    developer_verification_token_minutes: int = 60
+    developer_password_reset_token_minutes: int = 30
 
     @property
     def allowed_origin_list(self) -> list[str]:
