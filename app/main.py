@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import api_keys, model_gateway_keys, predict, training, models, clinical, auth, medai_gateway
+from app.api.routes import api_keys, model_gateway_keys, predict, training, models, clinical, auth, medai_gateway, developers
 from app.config import settings
 
 app = FastAPI(
@@ -26,6 +26,7 @@ app.include_router(api_keys.router)
 app.include_router(model_gateway_keys.router)
 app.include_router(clinical.router)
 app.include_router(auth.router)
+app.include_router(developers.router)
 
 
 @app.get("/health")

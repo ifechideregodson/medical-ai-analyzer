@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     api_key_prefix: str = "medai"
     model_gateway_key_prefix: str = "medai_gw"
     api_rate_limit_per_minute: int = 60
+    # Zero disables the monthly workspace cap until a plan is configured.
+    developer_monthly_request_limit: int = 0
 
     @property
     def allowed_origin_list(self) -> list[str]:
