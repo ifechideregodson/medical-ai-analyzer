@@ -167,3 +167,51 @@ def test_developer_key_rejects_unknown_scope():
         json={"name": "Invalid scope key", "scopes": ["clinical:records:read"]},
     )
     assert response.status_code == 400
+
+
+def _create_usage_test_key(label: str) -> tuple[str, dict]:
+    _, headers = _register_workspace(client, label)
+    created = client.post(
+        "/api/v1/developers/api-keys",
+        headers=headers,
+        json={"name": f"{label} usage key"},
+    )
+    assert created.status_code == 200
+    return created.json()["api_key"], headers
+
+
+def test_developer_usage_endpoint_is_workspace_isolated():
+    from app.services.developer_usage import record_developer_api_usage, reserve_developer_api_usage
+
+    owner_key, owner_headers = _create_usage_test_key("Usage Owner")
+    _, other_headers = _create_usage_test_key("Usage Other")
+
+    reservation = reserve_developer_api_usage(owner_key)
+    record_developer_api_usage(owner_key, "/api/v1/predict", "xray", 200, 120, reservation)
+
+    owner_usage = client.get("/api/v1/developers/usage", headers=owner_headers)
+    other_usage = client.get("/api/v1/developers/usage", headers=other_headers)
+    assert owner_usage.status_code == 200
+    assert owner_usage.json()["month_to_date_requests"] == 1
+    assert owner_usage.json()["by_api_key"][0]["requests"] == 1
+    assert other_usage.status_code == 200
+    assert other_usage.json()["month_to_date_requests"] == 0
+
+
+def test_developer_monthly_quota_reserves_and_blocks_requests(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    from app.config import settings
+    from app.services.developer_usage import record_developer_api_usage, reserve_developer_api_usage
+
+    raw_key, _ = _create_usage_test_key("Quota")
+    monkeypatch.setattr(settings, "developer_monthly_request_limit", 1)
+    reservation = reserve_developer_api_usage(raw_key)
+    assert reservation is not None
+    record_developer_api_usage(raw_key, "/api/v1/predict", "skin", 200, 80, reservation)
+
+    with pytest.raises(HTTPException) as raised:
+        reserve_developer_api_usage(raw_key)
+    assert raised.value.status_code == 429
+    assert raised.value.headers["Retry-After"] == "3600"
