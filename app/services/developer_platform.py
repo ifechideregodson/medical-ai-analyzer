@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -53,6 +54,7 @@ def now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+@lru_cache(maxsize=1)
 def init_developer_store() -> None:
     Base.metadata.create_all(bind=engine)
 
