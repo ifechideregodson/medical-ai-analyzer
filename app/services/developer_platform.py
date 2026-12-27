@@ -10,6 +10,8 @@ from jose import JWTError, jwt
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, JSON, String
 from sqlalchemy.orm import Session
 
+from app.services.developer_email import send_developer_email
+
 from app.config import settings
 from app.services.api_keys import Base, SessionLocal, engine
 
@@ -23,6 +25,19 @@ class DeveloperAccount(Base):
     password_hash = Column(String(255), nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    email_verified = Column(Boolean, nullable=False, default=False)
+
+
+class DeveloperAuthToken(Base):
+    __tablename__ = "developer_auth_tokens"
+
+    id = Column(Integer, primary_key=True)
+    account_id = Column(Integer, ForeignKey("developer_accounts.id"), nullable=False, index=True)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    purpose = Column(String(32), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class DeveloperWorkspace(Base):
@@ -85,6 +100,7 @@ def _public_account(account: DeveloperAccount, workspace: DeveloperWorkspace) ->
         "full_name": account.full_name,
         "workspace": {"id": workspace.id, "name": workspace.name},
         "created_at": account.created_at.isoformat(),
+        "email_verified": bool(account.email_verified),
     }
 
 
@@ -123,7 +139,49 @@ def authenticate_developer_token(token: str | None) -> dict:
     return {"developer_id": account_id, "workspace_id": workspace_id}
 
 
-def register_developer(workspace_name: str, email: str, full_name: str, password: str) -> tuple[str, dict]:
+def _create_auth_token(db, account: DeveloperAccount, purpose: str, lifetime_minutes: int) -> str:
+    db.query(DeveloperAuthToken).filter(
+        DeveloperAuthToken.account_id == account.id,
+        DeveloperAuthToken.purpose == purpose,
+        DeveloperAuthToken.used_at.is_(None),
+    ).update({DeveloperAuthToken.used_at: now()})
+    raw = secrets.token_urlsafe(36)
+    db.add(DeveloperAuthToken(
+        account_id=account.id,
+        token_hash=_key_hash(raw),
+        purpose=purpose,
+        created_at=now(),
+        expires_at=now() + timedelta(minutes=lifetime_minutes),
+    ))
+    db.flush()
+    return raw
+
+
+def _consume_auth_token(db, raw: str, purpose: str) -> DeveloperAuthToken | None:
+    if not raw or len(raw) > 256:
+        return None
+    record = db.query(DeveloperAuthToken).filter(
+        DeveloperAuthToken.token_hash == _key_hash(raw),
+        DeveloperAuthToken.purpose == purpose,
+        DeveloperAuthToken.used_at.is_(None),
+    ).with_for_update().first()
+    if not record:
+        return None
+    expires = record.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= now():
+        record.used_at = now()
+        return None
+    record.used_at = now()
+    return record
+
+
+def _portal_link(path: str, token: str) -> str:
+    return f"{settings.developer_portal_url.rstrip('/')}{path}?token={token}"
+
+
+def register_developer(workspace_name: str, email: str, full_name: str, password: str) -> dict:
     init_developer_store()
     email = email.strip().lower()
     workspace_name = workspace_name.strip()
@@ -132,29 +190,105 @@ def register_developer(workspace_name: str, email: str, full_name: str, password
         raise HTTPException(status_code=400, detail="Workspace name, full name and email are required")
 
     with SessionLocal() as db:
-        if db.query(DeveloperAccount).filter(DeveloperAccount.email == email).first():
-            raise HTTPException(status_code=409, detail="A developer account with this email already exists")
+        existing = db.query(DeveloperAccount).filter(DeveloperAccount.email == email).first()
+        if existing:
+            return {"message": "If this address can be registered, a verification email will be sent."}
         account = DeveloperAccount(
-            email=email,
-            full_name=full_name,
-            password_hash=_password_hash(password),
-            created_at=now(),
-            is_active=True,
+            email=email, full_name=full_name, password_hash=_password_hash(password),
+            created_at=now(), is_active=True, email_verified=False,
         )
         db.add(account)
         db.flush()
         workspace = DeveloperWorkspace(
-            owner_id=account.id,
-            name=workspace_name,
-            created_at=now(),
-            is_active=True,
+            owner_id=account.id, name=workspace_name, created_at=now(), is_active=True,
         )
         db.add(workspace)
+        raw = _create_auth_token(db, account, "verify_email", settings.developer_verification_token_minutes)
         db.commit()
-        db.refresh(account)
-        db.refresh(workspace)
-        token = _issue_token(account, workspace)
-        return token, _public_account(account, workspace)
+
+    send_developer_email(
+        email, "Verify your MedAI developer account", "Verify your email address",
+        "Confirm your email to activate your MedAI developer workspace.", "Verify email",
+        _portal_link("/developers/verify-email", raw),
+    )
+    return {"message": "If this address can be registered, a verification email will be sent."}
+
+
+def verify_developer_email(raw_token: str) -> bool:
+    init_developer_store()
+    with SessionLocal() as db:
+        token = _consume_auth_token(db, raw_token, "verify_email")
+        if not token:
+            db.commit()
+            return False
+        account = db.get(DeveloperAccount, token.account_id)
+        if not account or not account.is_active:
+            db.commit()
+            return False
+        account.email_verified = True
+        db.commit()
+        return True
+
+
+def resend_developer_verification(email: str) -> None:
+    init_developer_store()
+    with SessionLocal() as db:
+        account = db.query(DeveloperAccount).filter(
+            DeveloperAccount.email == email.strip().lower(),
+            DeveloperAccount.is_active.is_(True),
+            DeveloperAccount.email_verified.is_(False),
+        ).first()
+        if not account:
+            return
+        raw = _create_auth_token(db, account, "verify_email", settings.developer_verification_token_minutes)
+        address = account.email
+        db.commit()
+    send_developer_email(
+        address, "Verify your MedAI developer account", "Verify your email address",
+        "Confirm your email to activate your MedAI developer workspace.", "Verify email",
+        _portal_link("/developers/verify-email", raw),
+    )
+
+
+def request_developer_password_reset(email: str) -> None:
+    init_developer_store()
+    with SessionLocal() as db:
+        account = db.query(DeveloperAccount).filter(
+            DeveloperAccount.email == email.strip().lower(),
+            DeveloperAccount.is_active.is_(True),
+            DeveloperAccount.email_verified.is_(True),
+        ).first()
+        if not account:
+            return
+        raw = _create_auth_token(db, account, "reset_password", settings.developer_password_reset_token_minutes)
+        address = account.email
+        db.commit()
+    send_developer_email(
+        address, "Reset your MedAI developer password", "Reset your password",
+        "A password reset was requested for your developer account. This link expires shortly and can only be used once.",
+        "Reset password", _portal_link("/developers/reset-password", raw),
+    )
+
+
+def reset_developer_password(raw_token: str, new_password: str) -> bool:
+    init_developer_store()
+    with SessionLocal() as db:
+        token = _consume_auth_token(db, raw_token, "reset_password")
+        if not token:
+            db.commit()
+            return False
+        account = db.get(DeveloperAccount, token.account_id)
+        if not account or not account.is_active or not account.email_verified:
+            db.commit()
+            return False
+        account.password_hash = _password_hash(new_password)
+        db.query(DeveloperAuthToken).filter(
+            DeveloperAuthToken.account_id == account.id,
+            DeveloperAuthToken.purpose == "reset_password",
+            DeveloperAuthToken.used_at.is_(None),
+        ).update({DeveloperAuthToken.used_at: now()})
+        db.commit()
+        return True
 
 
 def login_developer(email: str, password: str) -> tuple[str, dict]:
@@ -166,6 +300,8 @@ def login_developer(email: str, password: str) -> tuple[str, dict]:
         ).first()
         if not account or not _verify_password(password, account.password_hash):
             raise HTTPException(status_code=401, detail="Invalid email or password")
+        if not account.email_verified:
+            raise HTTPException(status_code=403, detail="Please verify your email before signing in")
         workspace = db.query(DeveloperWorkspace).filter(
             DeveloperWorkspace.owner_id == account.id,
             DeveloperWorkspace.is_active.is_(True),
@@ -173,7 +309,6 @@ def login_developer(email: str, password: str) -> tuple[str, dict]:
         if not workspace:
             raise HTTPException(status_code=403, detail="Developer workspace is inactive")
         return _issue_token(account, workspace), _public_account(account, workspace)
-
 
 def developer_identity(auth: dict) -> dict:
     init_developer_store()
