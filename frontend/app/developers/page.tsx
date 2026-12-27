@@ -14,7 +14,14 @@ type Developer = {
   created_at: string;
 };
 
-type Usage = {\n  month_to_date_requests: number;\n  last_30_days_requests: number;\n  monthly_request_limit: number | null;\n  remaining_requests: number | null;\n};\n\ntype APIKey = {
+type Usage = {
+  month_to_date_requests: number;
+  last_30_days_requests: number;
+  monthly_request_limit: number | null;
+  remaining_requests: number | null;
+};
+
+type APIKey = {
   id: number;
   name: string;
   scopes: string[];
@@ -32,7 +39,8 @@ export default function DeveloperPortal() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [keys, setKeys] = useState<APIKey[]>([]);\n  const [usage, setUsage] = useState<Usage | null>(null);
+  const [keys, setKeys] = useState<APIKey[]>([]);
+  const [usage, setUsage] = useState<Usage | null>(null);\n  const [usage, setUsage] = useState<Usage | null>(null);
   const [keyName, setKeyName] = useState("");
   const [newKey, setNewKey] = useState("");
   const [busy, setBusy] = useState(false);
