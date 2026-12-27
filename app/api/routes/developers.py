@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.schemas.developers import (
@@ -18,6 +18,7 @@ from app.services.developer_platform import (
     register_developer,
     revoke_developer_api_key,
 )
+from app.services.developer_usage import get_developer_usage
 
 router = APIRouter(prefix="/api/v1/developers", tags=["developer platform"])
 bearer = HTTPBearer(auto_error=False)
@@ -64,6 +65,11 @@ def create_key(
 @router.get("/api-keys", response_model=list[DeveloperAPIKeyInfo])
 def list_keys(auth: dict = Depends(get_developer_auth)) -> list[dict]:
     return list_developer_api_keys(auth)
+
+
+@router.get("/usage")
+def usage(auth: dict = Depends(get_developer_auth)) -> dict:
+    return get_developer_usage(auth)
 
 
 @router.delete("/api-keys/{key_id}")
