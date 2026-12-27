@@ -61,8 +61,10 @@ export default function DeveloperPortal() {
   async function refresh() {
     const identity = await request("/api/v1/developers/me");
     const listed = await request("/api/v1/developers/api-keys");
+    const usageSummary = await request("/api/v1/developers/usage");
     setDeveloper(identity);
     setKeys(listed);
+    setUsage(usageSummary);
   }
 
   useEffect(() => {
@@ -131,6 +133,7 @@ export default function DeveloperPortal() {
     sessionStorage.removeItem(TOKEN_KEY);
     setDeveloper(null);
     setKeys([]);
+    setUsage(null);
     setNewKey("");
     setMessage("");
   }
