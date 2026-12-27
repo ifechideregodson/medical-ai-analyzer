@@ -14,7 +14,7 @@ type Developer = {
   created_at: string;
 };
 
-type APIKey = {
+type Usage = {\n  month_to_date_requests: number;\n  last_30_days_requests: number;\n  monthly_request_limit: number | null;\n  remaining_requests: number | null;\n};\n\ntype APIKey = {
   id: number;
   name: string;
   scopes: string[];
@@ -32,7 +32,7 @@ export default function DeveloperPortal() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [keys, setKeys] = useState<APIKey[]>([]);
+  const [keys, setKeys] = useState<APIKey[]>([]);\n  const [usage, setUsage] = useState<Usage | null>(null);
   const [keyName, setKeyName] = useState("");
   const [newKey, setNewKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -182,7 +182,7 @@ export default function DeveloperPortal() {
             <div className="stats">
               <div className="stat"><KeyRound size={20}/><span>API keys</span><b>{keys.length}</b><small>Workspace credentials</small></div>
               <div className="stat"><ShieldCheck size={20}/><span>Workspace</span><b style={{fontSize:18}}>{developer.workspace.name}</b><small>{developer.email}</small></div>
-              <div className="stat"><Activity size={20}/><span>API status</span><b>Ready</b><small>Authenticated developer session</small></div>
+              <div className="stat"><Activity size={20}/><span>Requests this month</span><b>{usage?.month_to_date_requests ?? 0}{usage?.monthly_request_limit ? ` / ${usage.monthly_request_limit}` : ""}</b><small>{usage?.remaining_requests == null ? "No monthly quota configured" : `${usage.remaining_requests} requests remaining`}</small></div>
             </div>
 
             <div className="analysisGrid" style={{ marginTop: 24 }}>
