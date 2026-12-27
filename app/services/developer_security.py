@@ -21,6 +21,10 @@ def enforce_developer_auth_rate_limit(action: str, client_host: str | None) -> N
         limit, window, label = settings.developer_registration_limit_per_hour, 3600, "registration"
     elif action == "login":
         limit, window, label = settings.developer_login_attempts_per_15_minutes, 900, "login"
+    elif action == "password_reset":
+        limit, window, label = settings.developer_password_reset_attempts_per_15_minutes, 900, "password reset"
+    elif action == "email_verification":
+        limit, window, label = settings.developer_email_verification_attempts_per_15_minutes, 900, "email verification"
     else:
         raise ValueError("Unsupported developer auth action")
 
